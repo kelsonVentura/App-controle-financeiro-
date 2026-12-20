@@ -45,6 +45,7 @@ function limpaConta(a) {
   return {
     id: a.id, item: a.itemId, tipo: a.type, subtipo: a.subtype,
     nome: a.marketingName || a.name || '', numero: a.number || '',
+    dono: a.owner || '', doc: a.taxNumber || '',
     saldo: a.balance ?? null,
     limite: cd.creditLimit ?? null, disponivel: cd.availableCreditLimit ?? null,
     fecha: cd.balanceCloseDate ? String(cd.balanceCloseDate).slice(0, 10) : null,
@@ -69,6 +70,8 @@ function limpaTx(t, conta) {
     final: cc.cardNumber ? String(cc.cardNumber).slice(-4) : '',
     pix: !!(t.paymentData && (t.paymentData.paymentMethod === 'PIX')),
     de: (t.paymentData && t.paymentData.payer && (t.paymentData.payer.name || '')) || '',
+    deDoc: (t.paymentData && t.paymentData.payer && t.paymentData.payer.documentNumber && t.paymentData.payer.documentNumber.value) || '',
+    paraDoc: (t.paymentData && t.paymentData.receiver && t.paymentData.receiver.documentNumber && t.paymentData.receiver.documentNumber.value) || '',
     para: (t.paymentData && t.paymentData.receiver && (t.paymentData.receiver.name || '')) || '',
   };
 }

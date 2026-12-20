@@ -508,7 +508,7 @@ $('#fileIn').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const
 const OF_URL='https://raw.githubusercontent.com/kelsonVentura/app-controle-financeiro-/dados/dados.json';
 const PESSOAS_PADRAO=[{id:'eu',nome:'Eu',cor:'#14305a'},{id:'esposa',nome:'Esposa',cor:'#d63384'},{id:'irmao',nome:'Irmão',cor:'#e07a2f'},
  {id:'irma',nome:'Irmã',cor:'#0e9aa7'},{id:'mae',nome:'Mãe',cor:'#16a085'},{id:'tia',nome:'Tia',cor:'#7d5ba6'},{id:'trabalho',nome:'Trabalho (reembolso)',cor:'#5d6d7e'}];
-const TIPOS_E=[['salario','Salário'],['pagamento','Alguém me pagou'],['estorno','Estorno'],['transf','Transferência minha'],['outra','Outra entrada']];
+const TIPOS_E=[['salario','Salário'],['pagamento','Alguém me pagou'],['estorno','Estorno'],['transf','Transferência minha'],['rendimento','Rendimento'],['outra','Outra entrada']];
 let MOVSEG='pend', MOVMES=null;
 
 function pessoa(id){return S.pessoas.find(p=>p.id===id)}
@@ -517,7 +517,24 @@ function contaOF(id){return (S.of.contas||[]).find(c=>c.id===id)}
 function nomeConta(id){const c=contaOF(id);if(!c)return 'Conta';const fim=String(c.numero||'').replace(/\D/g,'').slice(-4);return (c.nome||'Conta')+(fim?' ·'+fim:'')}
 function normDesc(s){s=String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');const k=s.indexOf('*');if(k>2)s=s.slice(0,k);
   return s.split(/\s+/).filter(w=>w&&!/\d/.test(w)).join(' ').replace(/[*#._\-]+/g,' ').replace(/\s+/g,' ').trim().slice(0,40)}
-function chaveRegra(m){return normDesc(m.estab||m.desc)+'|'+m.tipo}
+function chaveRegra(m){const quem=m.tipo==='E'?m.de:m.para;return normDesc(m.estab||m.desc)+'|'+m.tipo+(quem?'|'+normDesc(quem).split(' ').slice(0,2).join(' '):'')}
+/* ---------- dinheiro que só muda de conta (BB -> Mercado Pago, Itaú -> Mercado Pago, pagamento de fatura) ---------- */
+const soDig=x=>String(x||'').replace(/\D/g,'');
+function meusDocs(){return new Set((S.of.contas||[]).map(c=>soDig(c.doc)).filter(d=>d.length>=11))}
+function meusNomes(){const l=(S.of.contas||[]).map(c=>c.dono).concat([S.of.meuNome]).filter(Boolean).map(n=>normDesc(n).split(' ').filter(w=>w.length>2).slice(0,2).join(' ')).filter(Boolean);return [...new Set(l)]}
+function ehMeu(nome,doc){const d=soDig(doc);if(d.length>=11&&meusDocs().has(d))return true;
+  const n=normDesc(nome);if(!n)return false;return meusNomes().some(x=>{const [a,b]=x.split(' ');return n.startsWith(a)&&(!b||n.includes(b))})}
+function tipoConta(id){const c=contaOF(id);return c?c.tipo:''}
+function pareceMinha(m){const nome=m.tipo==='E'?m.de:m.para,doc=m.tipo==='E'?m.deDoc:m.paraDoc;if(!nome&&!soDig(doc))return null;return ehMeu(nome,doc)}
+function parDe(m){
+  const tc=tipoConta(m.conta);if(pareceMinha(m)===false)return null;
+  const dia=new Date(m.data).getTime();
+  return movs().find(o=>{if(o.id===m.id||o.tipo===m.tipo||o.conta===m.conta)return false;if(Math.abs(o.valor-m.valor)>0.009)return false;
+    if(Math.abs(new Date(o.data).getTime()-dia)>3*864e5)return false;if(pareceMinha(o)===false)return false;
+    const to=tipoConta(o.conta);const saida=m.tipo==='S'?tc:to,entrada=m.tipo==='S'?to:tc;
+    /* conta -> conta, ou conta -> cartão (pagamento de fatura). Nunca compra no cartão com Pix recebido. */
+    return saida!=='CREDIT'})||null}
+
 function catDePluggy(c){c=String(c||'').toLowerCase();
   const M=[[/grocer|supermarket/,'Mercado'],[/gas station|fuel/,'Combustível'],[/eating|restaurant|food|delivery|bakery/,'Alimentação'],[/pharm|health|hospital|clinic|dentist|optic/,'Saúde'],
    [/taxi|ride|transport|parking|toll/,'Transporte'],[/airline|airport|travel|accom|hotel|lodging/,'Viagem'],[/stream|digital service|subscription|software/,'Assinaturas'],[/insurance/,'Seguros'],
@@ -526,8 +543,11 @@ function catDePluggy(c){c=String(c||'').toLowerCase();
   for(const [re,n] of M) if(re.test(c)&&S.cats.some(x=>x.nome===n)) return n; return ''}
 /* sugestão para o que ainda não foi classificado */
 function sugestao(m){
+  const par=parDe(m); if(par) return {tipoX:'transf',par:par.id};
+  if(pareceMinha(m)===true) return {tipoX:'transf',fora:true};
   const r=S.regras[chaveRegra(m)]; if(r) return {...r};
   const d=(m.desc+' '+m.bruto+' '+m.catPluggy).toLowerCase();
+  if(m.tipo==='E'&&/rendimento|rendeu|remunera|yield|juros (recebidos|sobre saldo)|interest/.test(d)) return {tipoX:'rendimento'};
   if(/pagamento.{0,12}fatura|pgto.{0,6}fat|pag fatura|credit card payment|pagamento recebido/.test(d)) return {tipoX:'transf'};
   if(m.tipo==='E'&&/estorno|reembolso|cancelamento|chargeback|refund|devolu/.test(d)) return {tipoX:'estorno',pessoa:'eu'};
   if(m.tipo==='E'&&/salario|folha|payroll|salary|proventos/.test(d)) return {tipoX:'salario'};
@@ -547,10 +567,10 @@ function saldoPessoa(pid){let deve=0;const itens=[];
   itens.sort((x,y)=>((y.m||y.a).data||'').localeCompare((x.m||x.a).data||''));
   return {deve:Math.round(deve*100)/100,itens}}
 function minhaParte(m){const c=m.c;if(!c||m.tipo!=='S'||c.tipoX!=='gasto')return 0;if(c.pessoa==='eu')return m.valor;return c.meio?m.valor/2:0}
-function resumoMes(mes){const r={entrou:0,salario:0,meu:0,terceiros:0,pend:0,pendV:0,porCat:{}};
+function resumoMes(mes){const r={entrou:0,salario:0,rend:0,meu:0,terceiros:0,pend:0,pendV:0,porCat:{}};
   for(const m of movs()){if(!m.data.startsWith(mes))continue;const c=m.c;
     if(!c){r.pend++;r.pendV+=m.valor;continue}
-    if(m.tipo==='E'){if(c.tipoX==='salario'){r.salario+=m.valor;r.entrou+=m.valor}else if(c.tipoX==='outra')r.entrou+=m.valor;continue}
+    if(m.tipo==='E'){if(c.tipoX==='salario'){r.salario+=m.valor;r.entrou+=m.valor}else if(c.tipoX==='rendimento'){r.rend+=m.valor;r.entrou+=m.valor}else if(c.tipoX==='outra')r.entrou+=m.valor;continue}
     if(c.tipoX!=='gasto')continue;const meu=minhaParte(m);r.meu+=meu;r.terceiros+=m.valor-meu;
     if(meu){const k=c.cat||'Outros';r.porCat[k]=(r.porCat[k]||0)+meu}}
   return r}
@@ -586,7 +606,7 @@ function rotulo(m){const c=m.c;
   if(!c){const s=sugestao(m);return s&&!s.fraca?`<span class="tag warn">sugestão: ${esc(rotuloC(m,s))}</span>`:'<span class="tag warn">a classificar</span>'}
   return `<span class="tag">${esc(rotuloC(m,c))}</span>`}
 function rotuloC(m,c){
-  if(c.tipoX==='transf')return m.tipo==='S'?'pag. fatura / transf.':'transferência minha';
+  if(c.tipoX==='transf')return m.tipo==='S'?'transferência minha / fatura':'transferência minha';
   if(m.tipo==='E'){if(c.tipoX==='pagamento')return nomeP(c.pessoa)+' pagou';if(c.tipoX==='estorno')return 'estorno'+(c.pessoa&&c.pessoa!=='eu'?' · '+nomeP(c.pessoa):'');return (TIPOS_E.find(t=>t[0]===c.tipoX)||[,'entrada'])[1]}
   return (c.pessoa==='eu'?'':nomeP(c.pessoa)+(c.meio?' (metade)':'')+' · ')+(c.cat||'sem categoria')}
 function corMov(m){const c=m.c||sugestao(m);if(!c)return 'var(--warn)';if(c.tipoX==='transf')return '#95a5a6';if(m.tipo==='E')return 'var(--pos)';
@@ -617,7 +637,7 @@ function vMov(v){
     if(!MOVMES)MOVMES=mesHoje();const r=resumoMes(MOVMES);const l=ordenaData(movs().filter(m=>m.data.startsWith(MOVMES)));
     const cats=Object.entries(r.porCat).sort((a,b)=>b[1]-a[1]);const maxC=cats.length?cats[0][1]:1;
     corpo=`<div class="monthbar"><button data-mm="-1" aria-label="Mês anterior">‹</button><div class="m">${nomeMesLongo(MOVMES)}</div><button data-mm="1" aria-label="Próximo mês">›</button></div>
-     <div class="grid2"><div class="card kpi"><div class="muted">Entrou</div><div class="v pos">${R(r.entrou)}</div><div class="muted">salário ${R(r.salario)}</div></div>
+     <div class="grid2"><div class="card kpi"><div class="muted">Entrou</div><div class="v pos">${R(r.entrou)}</div><div class="muted">salário ${R(r.salario)}${r.rend?' · rendeu '+R(r.rend):''}</div></div>
       <div class="card kpi"><div class="muted">Seus gastos</div><div class="v">${R(r.meu)}</div><div class="muted">de outros ${R(r.terceiros)}</div></div></div>
      ${r.pend?`<div class="msg neg">${r.pend} movimento${r.pend>1?'s':''} deste mês ainda sem classificar (${R(r.pendV)}). Os números acima mudam depois.</div>`:''}
      ${cats.length?`<div class="card">${cats.map(([k,val])=>`<div style="margin:6px 0"><div class="row between"><span><span class="dot" style="display:inline-block;background:${catCor(k)};margin-right:6px"></span>${esc(k)}</span><span class="num">${R(val)}</span></div><div class="bar" style="margin-top:4px"><i style="width:${val/maxC*100}%;background:${catCor(k)}"></i></div></div>`).join('')}</div>`:''}
@@ -638,12 +658,12 @@ function vMov(v){
   v.querySelectorAll('[data-ps]').forEach(el=>el.onclick=()=>verPessoa(el.dataset.ps));
   if($('#addP'))$('#addP').onclick=()=>formPessoa();
   if($('#okSug'))$('#okSug').onclick=()=>{if(!confirm(`Confirmar as ${comSug.length} sugestões? Você pode mudar qualquer uma depois.`))return;
-    for(const m of comSug){const s=sugestao(m);delete s.fraca;m.c={...padrao(m),...s,em:Date.now()}}save();render();toast('Sugestões confirmadas')};
+    for(const m of comSug){const s=sugestao(m);delete s.fraca;delete s.par;delete s.fora;m.c={...padrao(m),...s,em:Date.now()}}save();render();toast('Sugestões confirmadas')};
   bindMovClicks(v);
 }
 
 function formMov(m,fila){
-  const c0=m.c?{...m.c}:{...padrao(m),...(sugestao(m)||{})};delete c0.fraca;const c=c0;let lembrar=true;
+  const c0=m.c?{...m.c}:{...padrao(m),...(sugestao(m)||{})};delete c0.fraca;delete c0.par;delete c0.fora;const c=c0;const sg0=m.c?{}:(sugestao(m)||{});let lembrar=!(sg0.par||sg0.fora);
   const proxima=()=>pendentes().find(x=>x.id!==m.id);
   const draw=()=>{const S_=m.tipo==='S';
     const chipsP=(lista,sel)=>`<div class="chips">${lista.map(p=>`<button data-p="${p.id}" class="${sel===p.id?'on':''}"><span class="dot" style="background:${p.cor}"></span>${esc(p.nome)}</button>`).join('')}</div>`;
@@ -653,6 +673,8 @@ function formMov(m,fila){
      <div class="num ${S_?'':'pos'}" style="font-size:28px;font-weight:700">${S_?'':'+ '}${R(m.valor)}</div>
      <div class="muted">${S_?'Saiu':'Entrou'} em ${diaFmt(m.data)}/${m.data.slice(0,4)} · ${esc(nomeConta(m.conta))}${parc}</div>${pix}
      ${m.bruto&&m.bruto!==m.desc?`<div class="hint">No banco: ${esc(m.bruto)}</div>`:''}`;
+    if(!m.c){const sg=sugestao(m)||{};if(sg.par){const o=S.mov[sg.par];h+=`<div class="msg pos" style="margin-top:10px">🔁 Parece dinheiro seu mudando de conta: ${o.tipo==='E'?'entrou':'saiu'} o mesmo valor em ${esc(nomeConta(o.conta))} no dia ${diaFmt(o.data)}. Por isso a sugestão é "transferência minha".</div>`}
+      else if(sg.fora)h+=`<div class="msg pos" style="margin-top:10px">🔁 ${m.tipo==='E'?'Veio':'Foi'} de uma conta no seu nome que não está conectada. Sugestão: transferência minha. ${m.tipo==='E'?'Se esse dinheiro era de outra pessoa (ex.: alguém te pagou no Itaú e você passou para cá), marque "Alguém me pagou".':''}</div>`}
     if(S_){h+=`<label class="f">O que é?</label><div class="seg"><button data-t="gasto" class="${c.tipoX==='gasto'?'on':''}">Gasto</button><button data-t="transf" class="${c.tipoX==='transf'?'on':''}">Pag. de fatura / transf. minha</button></div>`;
       if(c.tipoX==='gasto'){h+=`<label class="f">De quem é?</label>${chipsP(S.pessoas,c.pessoa)}`;
         if(c.pessoa!=='eu')h+=`<div class="chips" style="margin-top:8px"><button id="meio" class="${c.meio?'on':''}">½ Dividir meio a meio com ${esc(nomeP(c.pessoa))}</button></div>
@@ -719,6 +741,7 @@ function cardOpenFinance(){const g=S.of.geradoEm?new Date(S.of.geradoEm).toLocal
    <label class="f" style="margin-top:0">Senha dos dados (a mesma do Secret CHAVE_DADOS)</label>
    <div class="row"><input id="ofK" type="password" autocomplete="off" value="${esc(S.of.chave||'')}" placeholder="sua frase secreta"><button class="btn" id="ofSave">Salvar</button></div>
    <div class="hint">Fica guardada só neste aparelho. Sem ela, ninguém consegue abrir seus dados.</div>
+   <label class="f">Seu nome (para reconhecer Pix entre contas suas)</label><input id="ofNome" value="${esc(S.of.meuNome||'')}" placeholder="Ex.: Kelson Carlos">
    <div class="muted" style="margin-top:10px">Última atualização do banco: ${g}</div>
    ${(S.of.contas||[]).length?`<div class="list" style="margin-top:6px">${S.of.contas.map(c=>`<div class="it"><div class="grow"><b>${esc(nomeConta(c.id))}</b><div class="muted">${c.tipo==='CREDIT'?'Cartão':'Conta'}${c.vence?' · vence '+diaFmt(c.vence):''}</div></div><span class="num muted">${c.tipo==='CREDIT'?(c.disponivel!=null?'livre '+R(c.disponivel):''):(c.saldo!=null?R(c.saldo):'')}</span></div>`).join('')}</div>`:''}
    <div style="height:8px"></div><div class="grid2"><button class="btn primary" id="ofSync">↻ Atualizar agora</button><button class="btn" id="ofHow">Como configurar</button></div></div>
@@ -726,6 +749,7 @@ function cardOpenFinance(){const g=S.of.geradoEm?new Date(S.of.geradoEm).toLocal
    <button class="btn block sm" id="addPe" style="margin-top:10px">+ Nova pessoa</button>
    <div class="hint">${Object.keys(S.regras).length} sugestões aprendidas. <a href="#" id="zeraReg">Esquecer todas</a></div></div>`}
 function bindOpenFinance(){
+  $('#ofNome').onchange=e=>{S.of.meuNome=e.target.value.trim();save();toast('Nome salvo')};
   $('#ofSave').onclick=()=>{S.of.chave=$('#ofK').value.trim();S.of.erro='';save();toast('Senha salva');sincronizar(true)};
   $('#ofSync').onclick=()=>sincronizar(true);$('#ofHow').onclick=comoConfigurar;
   document.querySelectorAll('[data-pe]').forEach(b=>b.onclick=()=>formPessoa(pessoa(b.dataset.pe)));$('#addPe').onclick=()=>formPessoa();
