@@ -68,6 +68,7 @@ function limpaTx(t, conta) {
     estab: (t.merchant && (t.merchant.name || t.merchant.businessName)) || '',
     parcela: cc.installmentNumber || null, parcelas: cc.totalInstallments || null,
     final: cc.cardNumber ? String(cc.cardNumber).slice(-4) : '',
+    bill: cc.billId || '',
     pix: !!(t.paymentData && (t.paymentData.paymentMethod === 'PIX')),
     de: (t.paymentData && t.paymentData.payer && (t.paymentData.payer.name || '')) || '',
     deDoc: (t.paymentData && t.paymentData.payer && t.paymentData.payer.documentNumber && t.paymentData.payer.documentNumber.value) || '',
@@ -91,8 +92,15 @@ async function buscarTudo() {
       const it = await req(`/items/${encodeURIComponent(item)}`, apiKey);
       if (it && it.status && it.status !== 'UPDATED') avisos.push(`Conexão ${it.connector?.name || item.slice(0, 8)} está como ${it.status}${it.executionStatus ? ' (' + it.executionStatus + ')' : ''}.`);
     } catch { /* só informativo */ }
+    const nomeBanco = ((accs.results || []).find(x => x.type === 'BANK') || {}).name || '';
     for (const a of accs.results || []) {
-      const conta = limpaConta(a); contas.push(conta);
+      const conta = limpaConta(a); conta.banco = nomeBanco; contas.push(conta);
+      if (a.type === 'CREDIT') {
+        try {
+          const b = await req(`/bills?accountId=${a.id}&pageSize=500`, apiKey);
+          conta.faturas = (b.results || []).map(x => ({ id: x.id, venc: String(x.dueDate || '').slice(0, 10), fecha: x.billClosingDate ? String(x.billClosingDate).slice(0, 10) : null, total: x.totalAmount ?? null, minimo: x.minimumPaymentAmount ?? null }));
+        } catch (e) { avisos.push(`Faturas de ${conta.nome}: ${e.message}`); }
+      }
       let q = `?accountId=${a.id}&dateFrom=${desde}`;
       for (let pag = 0; pag < 50; pag++) {
         const r = await req('/v2/transactions' + q, apiKey);
