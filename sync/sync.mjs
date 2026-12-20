@@ -88,9 +88,6 @@ async function buscarTudo() {
     let accs;
     try { accs = await req(`/accounts?itemId=${encodeURIComponent(item)}&pageSize=500`, apiKey); }
     catch (e) { avisos.push(`Conexão ${item.slice(0, 8)}…: ${e.message}`); continue; }
-    // pede ao banco uma atualização nova; o resultado chega na próxima rodada do robô
-    try { await req(`/items/${encodeURIComponent(item)}`, apiKey, { method: 'PATCH', body: '{}' }); }
-    catch (e) { console.log('Atualização forçada não aceita:', String(e.message).slice(0, 120)); }
     try {
       const it = await req(`/items/${encodeURIComponent(item)}`, apiKey);
       if (it && it.status && it.status !== 'UPDATED') avisos.push(`Conexão ${it.connector?.name || item.slice(0, 8)} está como ${it.status}${it.executionStatus ? ' (' + it.executionStatus + ')' : ''}.`);
