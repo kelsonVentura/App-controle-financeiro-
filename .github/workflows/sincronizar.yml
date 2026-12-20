@@ -1,0 +1,41 @@
+name: Sincronizar Open Finance
+
+on:
+  schedule:
+    - cron: '23 10,16,22 * * *'   # 3x por dia (horário UTC: 6h23, 12h23 e 18h23 em Campo Grande)
+  workflow_dispatch: {}           # botão "Run workflow" para rodar na hora
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sincronizar
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Buscar na Pluggy e criptografar
+        env:
+          PLUGGY_CLIENT_ID: ${{ secrets.PLUGGY_CLIENT_ID }}
+          PLUGGY_CLIENT_SECRET: ${{ secrets.PLUGGY_CLIENT_SECRET }}
+          PLUGGY_ITEM_IDS: ${{ secrets.PLUGGY_ITEM_IDS }}
+          CHAVE_DADOS: ${{ secrets.CHAVE_DADOS }}
+        run: node sync/sync.mjs
+      - name: Publicar no ramo "dados" (só o arquivo criptografado, sem histórico)
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir /tmp/out && cp dados.json /tmp/out/ && cd /tmp/out
+          git init -q && git checkout -q -b dados
+          git add dados.json
+          git -c user.name="robo-faturas" -c user.email="robo@users.noreply.github.com" commit -qm "Dados atualizados"
+          git push -qf "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" dados
