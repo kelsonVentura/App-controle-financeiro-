@@ -559,7 +559,16 @@ function catDePluggy(c){c=String(c||'').toLowerCase();
    [/shopping|clothing|electronic|marketplace|department/,'Compras']];
   for(const [re,n] of M) if(re.test(c)&&S.cats.some(x=>x.nome===n)) return n; return ''}
 /* sugestão para o que ainda não foi classificado */
+/* regras combinadas com você (consórcios e dízimo) */
+function preRegra(m){if(m.tipo!=='S')return null;const t=[m.desc,m.bruto,m.para,m.estab].filter(Boolean).join(' ').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  if(/santos dos ultimos dias|igreja de jesus cristo/.test(t))return {tipoX:'gasto',pessoa:'eu',cat:'Dízimo e ofertas',nome:'Dízimo'};
+  if(/luiz/.test(t)&&/administr|consorc/.test(t)){const v=m.valor;
+    if(Math.abs(v-447.25)<=15)return {tipoX:'gasto',pessoa:'eu',cat:'Transporte',nome:'Consórcio do meu carro'};
+    if(Math.abs(v-333.18)<=15)return {tipoX:'gasto',pessoa:'irmao',cat:'Transporte',nome:'Consórcio do carro do irmão'};
+    if(v>=130&&v<=165)return {tipoX:'gasto',pessoa:'eu',cat:'Transporte',nome:'Consórcio da moto'};}
+  return null}
 function sugestao(m){
+  const pre=preRegra(m); if(pre&&pessoa(pre.pessoa)) return {...pre};
   const par=parDe(m); if(par) return {tipoX:'transf',par:par.id};
   if(pareceMinha(m)===true) return {tipoX:'transf',fora:true,pergunta:true};
   const r=S.regras[chaveRegra(m)]; if(r) return {...r};
@@ -688,7 +697,10 @@ function vMov(v){
   const pend=pendentes();const comSug=pend.filter(m=>{const s=sugestao(m);return s&&!s.fraca&&!s.pergunta});
   let corpo='';
   if(MOVSEG==='pend'){
-    corpo=(comSug.length>1?`<button class="btn block" id="okSug" style="margin-bottom:10px">✓ Confirmar as ${comSug.length} sugestões</button>`:'')+
+    const grupos={};for(const m of pend){if(m.tipo!=='S'||tipoConta(m.conta)==='CREDIT')continue;const s=sugestao(m);if(s&&!s.fraca)continue;const k=chaveRegra(m);(grupos[k]||(grupos[k]=[])).push(m)}
+    const rep=Object.values(grupos).filter(g=>new Set(g.map(m=>m.data.slice(0,7))).size>=2).sort((a,b)=>b.length-a.length).slice(0,8);
+    const blocoRep=rep.length?`<h2>Pagamentos que se repetem</h2><div class="card list">${rep.map(g=>{const m=g[0];return `<div class="it" data-mv-id="${esc(m.id)}"><span class="dot" style="background:var(--warn)"></span><div class="grow"><div class="ell"><b>${esc(m.para||m.desc)}</b></div><div class="muted">${g.length} vezes · último ${R(m.valor)} em ${diaFmt(m.data)}</div></div><span class="tag warn">classificar</span></div>`}).join('')}</div><div class="hint" style="margin:-4px 2px 12px">Classifique um e deixe "usar como sugestão" marcado: os outros iguais ganham a mesma sugestão, e aí é só confirmar.</div><h2>Todos</h2>`:'';
+    corpo=blocoRep+(comSug.length>1?`<button class="btn block" id="okSug" style="margin-bottom:10px">✓ Confirmar as ${comSug.length} sugestões</button>`:'')+
       `<div class="card list">${pend.length?pend.map(linhaMov).join(''):'<div class="empty">Tudo classificado 🎉</div>'}</div>`;
   } else if(MOVSEG==='todos'){
     if(!MOVMES)MOVMES=mesHoje();const r=resumoMes(MOVMES);const l=ordenaData(movs().filter(m=>m.data.startsWith(MOVMES)));
