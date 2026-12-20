@@ -204,11 +204,13 @@ function parcelaNoMes(cp,mes){
   if(cp.tipo==='recorrente'){if(difMes(mes,cp.fatura1)<0)return null;if(cp.fim&&difMes(mes,cp.fim)>0)return null;return{v:cp.valor,lbl:'mensal'}}
   return null;
 }
-function itensFatura(cardId,mes){const card=cardById(cardId);if(card&&card.of&&contaOF(card.of)){const M=faturasBanco(card),x=M[mes];
+function ofAtrasado(card,mes){const a=contaOF(card.of);if(!a)return false;const ult=movs().filter(m=>m.conta===a.id).reduce((x,m)=>m.data>x?m.data:x,'');
+  if(!ult||(Date.now()-new Date(ult).getTime())<20*864e5)return false;const fs=(a.faturas||[]).map(f=>f.venc.slice(0,7)).sort();return !fs.length||mes>fs[fs.length-1]}
+function itensFatura(cardId,mes){const card=cardById(cardId);if(card&&card.of&&contaOF(card.of)&&!ofAtrasado(card,mes)){const M=faturasBanco(card),x=M[mes];
     return x?x.itens.map(i=>({cp:{id:'of:'+i.m.id,desc:i.m.desc,data:i.m.data,cat:(i.m.c&&i.m.c.cat)||'',cartao:cardId,tipo:i.futura?'parcelado':'vista'},v:i.v,lbl:i.lbl,futura:i.futura})).sort((a,b)=>(b.cp.data||'').localeCompare(a.cp.data||'')):[]}
   const out=[];for(const cp of S.compras){if(cp.cartao!==cardId)continue;const p=parcelaNoMes(cp,mes);if(p)out.push({cp,...p})}
   return out.sort((a,b)=>(b.cp.data||'').localeCompare(a.cp.data||''))}
-function totalFatura(cardId,mes){const card=cardById(cardId);if(card&&card.of&&contaOF(card.of)){const x=faturasBanco(card)[mes];return x?(x.oficial!=null?x.oficial:Math.round(x.soma*100)/100):0}
+function totalFatura(cardId,mes){const card=cardById(cardId);if(card&&card.of&&contaOF(card.of)&&!ofAtrasado(card,mes)){const x=faturasBanco(card)[mes];return x?(x.oficial!=null?x.oficial:Math.round(x.soma*100)/100):0}
   return itensFatura(cardId,mes).reduce((s,x)=>s+x.v,0)}
 function totalMesCartoes(mes){return S.cards.reduce((s,c)=>s+totalFatura(c.id,mes),0)}
 function paga(cardId,mes){return !!S.pagas[cardId+'|'+mes]}
@@ -305,7 +307,7 @@ function vFaturas(v){
   ${S.cards.slice().sort((a,b)=>totalFatura(b.id,MES)-totalFatura(a.id,MES)).map(c=>{const it=itensFatura(c.id,MES);const t=it.reduce((s,x)=>s+x.v,0);const pg=paga(c.id,MES);
     return `<details class="card" id="f-${c.id}"><summary class="cardhead"><span class="swatch" style="background:${c.cor}"></span>
      <div class="grow"><div class="ell"><b>${esc(c.nome)}</b> <span class="muted">${esc(c.banco)}${c.final?' · '+esc(c.final):''}</span></div>
-     <div class="muted">${c.of?(()=>{const x=faturasBanco(c)[MES];return x&&x.oficial!=null?'<span class="tag paid">fechada · valor do banco</span> ':x&&x.aberta?'<span class="tag warn">aberta · soma do dia a dia</span> ':'<span class="tag">do banco</span> '})():''}fecha ${dataFecha(c,MES)} · vence ${dataVenc(c,MES)} ${pg?'<span class="tag paid">paga</span>':t>0?'<span class="tag warn">aberta</span>':''}</div></div>
+     <div class="muted">${c.of?(()=>{if(ofAtrasado(c,MES))return '<span class="tag warn">banco atrasado no Open Finance · usando lançamentos à mão</span> ';const x=faturasBanco(c)[MES];return x&&x.oficial!=null?'<span class="tag paid">fechada · valor do banco</span> ':x&&x.aberta?'<span class="tag warn">aberta · soma do dia a dia</span> ':'<span class="tag">do banco</span> '})():''}fecha ${dataFecha(c,MES)} · vence ${dataVenc(c,MES)} ${pg?'<span class="tag paid">paga</span>':t>0?'<span class="tag warn">aberta</span>':''}</div></div>
      <b class="num">${R(t)}</b></summary>
      <div class="list" style="margin-top:8px">${it.length?it.map(x=>`<div class="it" data-cp="${x.cp.id}"><span class="dot" style="background:${catCor(x.cp.cat)}"></span><div class="grow"><div class="ell">${esc(x.cp.desc)}</div><div class="muted">${diaFmt(x.cp.data)} · ${x.lbl}${x.futura?' (prevista)':''} · ${esc(x.cp.cat||'')}</div></div><span class="num">${R(x.v)}</span></div>`).join(''):'<div class="empty">Sem lançamentos.</div>'}</div>
      ${t>0?`<button class="btn block sm" style="margin-top:8px" data-pay="${c.id}">${pg?'Desmarcar como paga':'Marcar fatura como paga'}</button>`:''}
@@ -333,7 +335,7 @@ function formCompra(cp){
     ${st.tipo==='parcelado'?`<label class="f">Número de parcelas</label><div class="stepper"><button data-st="-1">−</button><input id="fParc" inputmode="numeric" value="${st.parcelas}"><button data-st="1">+</button></div>
       <div class="hint" id="parcHint">${st.parcelas}x de <b>${R(vp)}</b>${modoValor==='parcela'?' · total '+R(st.valorParcela*st.parcelas):''}</div>`:''}
     <label class="f">Descrição</label><input id="fDesc" placeholder="Ex.: Posto Shell, iFood, Mercado..." value="${esc(st.desc)}" autocomplete="off">
-    <label class="f">Cartão</label><div class="chips" id="cardChips">${S.cards.filter(c=>!c.of||c.id===st.cartao).map(c=>`<button data-c="${c.id}" class="${c.id===st.cartao?'on':''}"><span class="dot" style="background:${c.cor}"></span>${esc(c.nome)}</button>`).join('')}</div>
+    <label class="f">Cartão</label><div class="chips" id="cardChips">${S.cards.filter(c=>!c.of||c.id===st.cartao||ofAtrasado(c,faturaDaCompra(c,hojeISO()))).map(c=>`<button data-c="${c.id}" class="${c.id===st.cartao?'on':''}"><span class="dot" style="background:${c.cor}"></span>${esc(c.nome)}</button>`).join('')}</div>
     <label class="f">Data da compra</label><input type="date" id="fData" value="${st.data}">
     <label class="f">Lançar em qual fatura?</label>
     <div class="fat-opt" id="fatOpt"><button data-e="atual" class="${escolha!=='proxima'&&escolha!=='manual'?'on':''}"><b>Fatura atual</b><small>${nomeMes(sug)} · vence ${dataVenc(card,sug)}</small></button>
@@ -515,6 +517,8 @@ function exportarCSV(){const linhas=[['Data','Descrição','Cartão','Banco','Ti
 /* Atualização: muda só o que vem no arquivo e mantém o que você cadastrou */
 function aplicarAtualizacao(u){const r={novas:0,alteradas:0,removidas:0,cartoes:0};
   (u.cards||[]).forEach(c=>{const ex=S.cards.find(x=>x.id===c.id);if(ex){Object.assign(ex,c);r.cartoes++}else if(c.nome){S.cards.push(c);r.cartoes++}});
+  for(const kb of u.limparBanco||[]){const ids=new Set(S.cards.filter(c=>chaveBanco(c.banco+' '+c.nome)===kb).map(c=>c.id));const n0=S.compras.length;S.compras=S.compras.filter(x=>!ids.has(x.cartao));r.removidas+=n0-S.compras.length;
+    const alvo=S.cards.find(c=>ids.has(c.id));if(alvo)(u.compras||[]).forEach(c=>{if(c.cartao==='@'+kb)c.cartao=alvo.id})}
   const rem=new Set(u.remover||[]);const antes=S.compras.length;S.compras=S.compras.filter(x=>!rem.has(x.id));r.removidas=antes-S.compras.length;
   (u.compras||[]).forEach(c=>{const i=S.compras.findIndex(x=>x.id===c.id);if(i>=0){S.compras[i]=c;r.alteradas++}else{S.compras.push(c);r.novas++}});
   Object.assign(S.pagas,u.pagas||{});S.atualizacoes=(S.atualizacoes||[]).concat([{nome:u.nome||'',em:Date.now()}]);return r}
