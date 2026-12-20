@@ -570,8 +570,8 @@ function catDePluggy(c){c=String(c||'').toLowerCase();
 /* sugestão para o que ainda não foi classificado */
 /* regras pessoais: vêm de um arquivo importado (Ajustes > Importar), nunca ficam no código */
 function semAcento(x){return String(x||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')}
-function preRegra(m){if(m.tipo!=='S'||!(S.preRegras||[]).length)return null;const t=semAcento([m.desc,m.bruto,m.para,m.estab].filter(Boolean).join(' '));
-  for(const r of S.preRegras){if(!(r.tem||[]).every(w=>t.includes(semAcento(w))))continue;if(r.min!=null&&m.valor<r.min)continue;if(r.max!=null&&m.valor>r.max)continue;if(r.parcelas&&m.parcelas&&m.parcelas!==r.parcelas)continue;return {...r.c}}
+function preRegra(m){if(!(S.preRegras||[]).length)return null;const t=semAcento([m.desc,m.bruto,m.para,m.estab].filter(Boolean).join(' '));
+  for(const r of S.preRegras){if((r.tipo||'S')!==m.tipo)continue;if(r.cartao&&tipoConta(m.conta)!=='CREDIT')continue;if(!(r.tem||[]).every(w=>t.includes(semAcento(w))))continue;if(r.min!=null&&m.valor<r.min)continue;if(r.max!=null&&m.valor>r.max)continue;if(r.parcelas&&m.parcelas&&m.parcelas!==r.parcelas)continue;return {...r.c}}
   return null}
 function aplicarRegrasManuais(lista){let n=0;for(const r of lista||[])for(const cp of S.compras){if(cp.pessoa)continue;const d=semAcento(cp.desc),v=cp.valorParcela||cp.valor;
   if(!(r.tem||[]).every(w=>d.includes(semAcento(w))))continue;if(r.min!=null&&v<r.min)continue;if(r.max!=null&&v>r.max)continue;Object.assign(cp,r.c);n++}return n}
@@ -639,9 +639,9 @@ function faturasBanco(card){const a=contaOF(card.of);if(!a)return {};const ck=ca
   const aberto=faturaDaCompra(card,hojeISO());const fechada=mes=>difMes(mes,aberto)<0;
   const lista=movs().filter(m=>m.conta===a.id);const temBill=lista.some(m=>m.bill&&porId[m.bill]);
   const M={},mesDe={},vistos=new Set();const add=(mes,it)=>{const x=M[mes]||(M[mes]={itens:[],soma:0});x.itens.push(it);x.soma+=it.v};
-  for(const m of lista){const c=m.c||sugestao(m)||{};if(m.tipo==='E'&&c.tipoX==='transf')continue; /* pagamento da fatura */
+  for(const m of lista){const c=m.c||sugestao(m)||{};if(m.tipo==='E'&&(c.tipoX==='transf'||/pagamento|debito automatico|débito automático|pgto/i.test(m.desc)))continue; /* pagamento da fatura */
     let mes=m.bill&&porId[m.bill];
-    if(!mes){mes=faturaDaCompra(card,m.data);if(m.parcelas>1&&m.parcela>1)mes=addMes(mes,m.parcela-1);if(temBill&&fechada(mes))mes=aberto}
+    if(!mes){mes=faturaDaCompra(card,m.data);if(temBill&&fechada(mes))mes=aberto}
     let lblP='';if(m.tipo==='S'&&m.c&&m.c.pular&&!fechada(mes)&&!pulaFeito(m,lista)){mes=addMes(mes,1);lblP=' · pulada'}
     mesDe[m.id]=mes;add(mes,{m,v:m.tipo==='S'?m.valor:-m.valor,lbl:(m.parcelas>1?m.parcela+'/'+m.parcelas:(m.tipo==='E'?'crédito':'à vista'))+lblP});
     if(m.parcelas>1)vistos.add(chaveParc(m)+'#'+m.parcela)}

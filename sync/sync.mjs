@@ -61,7 +61,7 @@ function limpaTx(t, conta) {
     data: String(t.date || '').slice(0, 10),
     desc: t.description || t.descriptionRaw || '',
     bruto: t.descriptionRaw || '',
-    valor: Math.round(Math.abs(Number(t.amount || 0)) * 100) / 100,
+    valor: Math.round(Math.abs(Number(t.amountInAccountCurrency ?? t.amount ?? 0)) * 100) / 100, // compra no exterior: valor já em reais
     tipo,
     catPluggy: t.category || '',
     status: t.status || '',
