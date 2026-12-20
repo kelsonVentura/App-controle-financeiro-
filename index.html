@@ -216,7 +216,7 @@ function fixosMes(mes){return S.fixos.filter(f=>difMes(mes,f.inicio)>=0&&(!f.fim
 function rendaMes(mes){const o=S.renda.porMes[mes];const sal=(o!==undefined&&o!==null&&o!=='')?Number(o):Number(S.renda.salario||0);
   const ext=S.entradas.filter(e=>e.mes===mes).reduce((s,e)=>s+e.valor,0);return{sal,ext,tot:sal+ext}}
 /* parte dos outros nas faturas do mês (o que você marcou como de outra pessoa) */
-function terceirosMes(m){let t=0;for(const c of S.cards){if(!(c.of&&contaOF(c.of))){for(const x of itensFatura(c.id,m)){const cp=x.cp;if(cp.pessoa&&cp.pessoa!=='eu')t+=cp.meio?x.v/2:x.v}continue}for(const x of itensFatura(c.id,m)){const mv=S.mov[x.cp.id.slice(3)];if(!mv||!mv.c||mv.tipo!=='S'||mv.c.tipoX!=='gasto'||mv.c.pessoa==='eu')continue;t+=mv.c.meio?x.v/2:x.v}}return Math.round(t*100)/100}
+function terceirosMes(m){let t=0;for(const c of S.cards){if(!(c.of&&contaOF(c.of))){for(const x of itensFatura(c.id,m)){const cp=x.cp;if(cp.pessoa&&cp.pessoa!=='eu')t+=parteDe(cp,x.v)}continue}for(const x of itensFatura(c.id,m)){const mv=S.mov[x.cp.id.slice(3)];if(!mv||!mv.c||mv.tipo!=='S'||mv.c.tipoX!=='gasto'||mv.c.pessoa==='eu')continue;t+=parteDe(mv.c,x.v)}}return Math.round(t*100)/100}
 function projecao(n){
   /* começa na próxima fatura a pagar: meses que já passaram não entram na rolagem */
   const prox=new Date().getDate()>10?addMes(mesHoje(),1):mesHoje();
@@ -592,21 +592,23 @@ function sugestao(m){
   return null}
 function padrao(m){return m.tipo==='S'?{tipoX:'gasto',pessoa:'eu',cat:catDePluggy(m.catPluggy)}:{tipoX:'outra'}}
 function movs(){return Object.values(S.mov)}
+/* quanto da compra é da outra pessoa: tudo, metade ou um valor fixo */
+function parteDe(c,v){if(!c||!c.pessoa||c.pessoa==='eu')return 0;if(c.fixo!=null)return Math.min(Number(c.fixo),v);return c.meio?v/2:v}
 function pendentes(){const vistos=new Set();return movs().filter(m=>!m.c).sort((a,b)=>b.data.localeCompare(a.data)||b.valor-a.valor).filter(m=>{if(!(m.parcelas>1))return true;const k=chaveParc(m);if(vistos.has(k))return false;vistos.add(k);return true}).sort((a,b)=>b.data.localeCompare(a.data)||b.valor-a.valor)}
 function ordenaData(l){return l.sort((a,b)=>b.data.localeCompare(a.data)||(a.tipo<b.tipo?-1:1))}
 
 /* quanto cada pessoa te deve (positivo) ou você deve a ela (negativo) */
 function saldoPessoa(pid){let deve=0;const itens=[];
   for(const m of movs()){const c=m.c;if(!c||c.pessoa!==pid)continue;
-    if(m.tipo==='S'&&c.tipoX==='gasto'){const v=c.meio?m.valor/2:m.valor;deve+=v;itens.push({m,v})}
+    if(m.tipo==='S'&&c.tipoX==='gasto'){const v=parteDe(c,m.valor);deve+=v;itens.push({m,v})}
     else if(m.tipo==='E'&&(c.tipoX==='pagamento'||c.tipoX==='estorno'||c.tipoX==='reembolso')){deve-=m.valor;itens.push({m,v:-m.valor})}}
   for(const a of S.acertos) if(a.pessoa===pid){deve+=a.valor;itens.push({a,v:a.valor})}
   const hoje=mesHoje();for(const cp of S.compras){if(cp.pessoa!==pid)continue;const card=cardById(cp.cartao);if(card&&card.of&&contaOF(card.of))continue;
-    for(let i=0;i<72;i++){const mes=addMes(cp.fatura1,i);if(difMes(mes,hoje)>0)break;const pr=parcelaNoMes(cp,mes);if(!pr)continue;const v=cp.meio?pr.v/2:pr.v;deve+=v;
+    for(let i=0;i<72;i++){const mes=addMes(cp.fatura1,i);if(difMes(mes,hoje)>0)break;const pr=parcelaNoMes(cp,mes);if(!pr)continue;const v=parteDe(cp,pr.v);deve+=v;
       itens.push({a:{id:'cp-'+cp.id+'-'+mes,data:mes+'-01',obs:(cp.desc||'Compra')+' · '+pr.lbl+(cp.meio?' (metade)':'')+' · '+(card?card.nome:'')},v,manual:true})}}
   itens.sort((x,y)=>((y.m||y.a).data||'').localeCompare((x.m||x.a).data||''));
   return {deve:Math.round(deve*100)/100,itens}}
-function minhaParte(m){const c=m.c;if(!c||m.tipo!=='S'||c.tipoX!=='gasto')return 0;if(c.pessoa==='eu')return m.valor;return c.meio?m.valor/2:0}
+function minhaParte(m){const c=m.c;if(!c||m.tipo!=='S'||c.tipoX!=='gasto')return 0;return m.valor-parteDe(c,m.valor)}
 function resumoMes(mes){const r={entrou:0,salario:0,rend:0,extra:0,meu:0,terceiros:0,pend:0,pendV:0,porCat:{}};
   for(const m of movs()){if(!m.data.startsWith(mes))continue;const c=m.c;
     if(!c){r.pend++;r.pendV+=m.valor;continue}
@@ -685,7 +687,7 @@ function rotulo(m){const c=m.c;
 function rotuloC(m,c){
   if(c.tipoX==='transf')return m.tipo==='S'?'transferência minha / fatura':'transferência minha';
   if(m.tipo==='E'){if(c.tipoX==='pagamento')return nomeP(c.pessoa)+' pagou';if(c.tipoX==='reembolso')return 'reembolso do trabalho';if(c.tipoX==='estorno')return 'estorno'+(c.pessoa&&c.pessoa!=='eu'?' · '+nomeP(c.pessoa):'');return (TIPOS_E.find(t=>t[0]===c.tipoX)||[,'entrada'])[1]}
-  return (c.pessoa==='eu'?'':nomeP(c.pessoa)+(c.meio?' (metade)':'')+' · ')+(c.cat||'sem categoria')}
+  return (c.pessoa==='eu'?'':nomeP(c.pessoa)+(c.fixo!=null?' ('+R(c.fixo)+')':c.meio?' (metade)':'')+' · ')+(c.cat||'sem categoria')}
 function corMov(m){const c=m.c||sugestao(m);if(!c)return 'var(--warn)';if(c.tipoX==='transf')return '#95a5a6';if(m.tipo==='E')return 'var(--pos)';
   if(c.pessoa&&c.pessoa!=='eu'){const p=pessoa(c.pessoa);return p?p.cor:'#95a5a6'}return catCor(c.cat)}
 function linhaMov(m){const sinal=m.tipo==='E';
@@ -757,8 +759,9 @@ function formMov(m,fila){
       else if(sg.fora)h+=`<div class="msg pos" style="margin-top:10px">🔁 ${m.tipo==='E'?'Veio de':'Foi para'} uma conta sua que não está conectada. ${m.tipo==='E'?'De onde era esse dinheiro? Salário, reembolso, alguém te pagando, ou só dinheiro seu mudando de conta?':'É só dinheiro seu mudando de conta?'}</div>`}
     if(S_){h+=`<label class="f">O que é?</label><div class="seg"><button data-t="gasto" class="${c.tipoX==='gasto'?'on':''}">Gasto</button><button data-t="transf" class="${c.tipoX==='transf'?'on':''}">Pag. de fatura / transf. minha</button></div>`;
       if(c.tipoX==='gasto'){h+=`<label class="f">De quem é?</label>${chipsP(S.pessoas,c.pessoa)}`;
-        if(c.pessoa!=='eu')h+=`<div class="chips" style="margin-top:8px"><button id="meio" class="${c.meio?'on':''}">½ Dividir meio a meio com ${esc(nomeP(c.pessoa))}</button></div>
-          <div class="hint">${c.meio?`${esc(nomeP(c.pessoa))} fica devendo ${R(m.valor/2)}; a outra metade é sua.`:`${esc(nomeP(c.pessoa))} fica devendo o valor todo.`}</div>`;
+        if(c.pessoa!=='eu')h+=`<div class="seg" style="margin-top:8px"><button data-pt="tudo" class="${!c.meio&&c.fixo==null?'on':''}">Tudo</button><button data-pt="meio" class="${c.meio&&c.fixo==null?'on':''}">Metade</button><button data-pt="fixo" class="${c.fixo!=null?'on':''}">Valor fixo</button></div>
+          ${c.fixo!=null?`<input id="mFixo" inputmode="decimal" style="margin-top:8px" value="${String(Number(c.fixo).toFixed(2)).replace('.',',')}">`:''}
+          <div class="hint">${esc(nomeP(c.pessoa))} fica devendo ${R(parteDe(c,m.valor))}${parteDe(c,m.valor)<m.valor?'; o resto ('+R(m.valor-parteDe(c,m.valor))+') é seu':''}.</div>`;
         if(tipoConta(m.conta)==='CREDIT')h+=`<div class="chips" style="margin-top:10px"><button id="pular" class="${c.pular?'on':''}">⏭ Vou pular para a próxima fatura</button></div>${c.pular?`<div class="hint">O app já tira esta compra da fatura atual e põe na próxima. Quando o banco fizer o pula-compra, ele usa os valores do banco.</div>`:''}`;
         h+=`<label class="f">Categoria</label><div class="chips">${S.cats.map(k=>`<button data-k="${esc(k.nome)}" class="${c.cat===k.nome?'on':''}"><span class="dot" style="background:${k.cor}"></span>${esc(k.nome)}</button>`).join('')}</div>`}
       else h+=`<div class="hint">Não entra nos gastos: o gasto de verdade já aparece no cartão.</div>`}
@@ -773,16 +776,17 @@ function formMov(m,fila){
      <div style="height:14px"></div>${proxima()?'<button class="btn primary block" id="mNext">Salvar e ir para a próxima</button><div style="height:8px"></div><button class="btn block" id="mOk">Salvar</button>':'<button class="btn primary block" id="mOk">Salvar</button>'}
      ${m.c?'<div style="height:8px"></div><button class="btn danger block" id="mUndo">Voltar para "a classificar"</button>':''}`;
     $('#sheetBody').innerHTML=h;
-    const keepObs=()=>{c.obs=$('#mObs').value;c.nome=$('#mNome').value.trim()};
+    const keepObs=()=>{c.obs=$('#mObs').value;c.nome=$('#mNome').value.trim();if($('#mFixo'))c.fixo=parseValor($('#mFixo').value)};
     document.querySelectorAll('#sheetBody [data-t]').forEach(b=>b.onclick=()=>{keepObs();c.tipoX=b.dataset.t;if(c.tipoX==='pagamento'&&(!c.pessoa||c.pessoa==='eu'))c.pessoa=(S.pessoas.find(p=>p.id!=='eu')||{}).id;if(c.tipoX==='gasto'&&!c.pessoa)c.pessoa='eu';draw()});
-    document.querySelectorAll('#sheetBody [data-p]').forEach(b=>b.onclick=()=>{keepObs();c.pessoa=b.dataset.p;if(c.pessoa==='eu')c.meio=false;draw()});
+    document.querySelectorAll('#sheetBody [data-p]').forEach(b=>b.onclick=()=>{keepObs();c.pessoa=b.dataset.p;if(c.pessoa==='eu'){c.meio=false;delete c.fixo}draw()});
     document.querySelectorAll('#sheetBody [data-k]').forEach(b=>b.onclick=()=>{keepObs();c.cat=b.dataset.k;draw()});
-    if($('#meio'))$('#meio').onclick=()=>{keepObs();c.meio=!c.meio;draw()};
+    document.querySelectorAll('#sheetBody [data-pt]').forEach(b=>b.onclick=()=>{keepObs();const t=b.dataset.pt;c.meio=t==='meio';if(t==='fixo'){if(c.fixo==null)c.fixo=Math.round(m.valor/2*100)/100}else delete c.fixo;draw()});
+    if($('#mFixo'))$('#mFixo').onchange=()=>{keepObs();draw()};
     if($('#pular'))$('#pular').onclick=()=>{keepObs();c.pular=!c.pular;draw()};
     $('#mLem').onchange=e=>{lembrar=e.target.checked};
     const salvar=()=>{keepObs();if(m.tipo==='E'&&c.tipoX==='pagamento'&&!c.pessoa){toast('Escolha quem pagou');return false}
       const fin={tipoX:c.tipoX,em:Date.now()};if(c.obs)fin.obs=c.obs;if(c.nome)fin.nome=c.nome;
-      if(m.tipo==='S'&&c.tipoX==='gasto'){fin.pessoa=c.pessoa||'eu';fin.cat=c.cat||'Outros';if(fin.pessoa!=='eu'&&c.meio)fin.meio=true;if(c.pular)fin.pular=true}
+      if(m.tipo==='S'&&c.tipoX==='gasto'){fin.pessoa=c.pessoa||'eu';fin.cat=c.cat||'Outros';if(fin.pessoa!=='eu'&&c.fixo!=null)fin.fixo=c.fixo;else if(fin.pessoa!=='eu'&&c.meio)fin.meio=true;if(c.pular)fin.pular=true}
       if(m.tipo==='E'&&(c.tipoX==='pagamento'||c.tipoX==='estorno'))fin.pessoa=c.pessoa||'eu';
       if(m.tipo==='E'&&c.tipoX==='reembolso'){if(!pessoa('trabalho'))S.pessoas.push({id:'trabalho',nome:'Aprosoja (reembolso)',cor:'#5d6d7e'});fin.pessoa='trabalho'}
       if(!fin.tipoX){toast('Escolha o que é');return false}
@@ -797,7 +801,7 @@ function formMov(m,fila){
 function verPessoa(pid){const p=pessoa(pid);const s=saldoPessoa(pid);
   openSheet(`<h3>${esc(p.nome)}</h3><div class="card hero"><div class="lbl">${s.deve>=0?'Te deve':'Você deve'}</div><div class="big">${R(Math.abs(s.deve))}</div></div>
    <div class="grid2"><button class="btn primary" id="aPag">Registrar pagamento</button><button class="btn" id="aEdit">Editar pessoa</button></div>
-   <h2>Itens</h2><div class="card list">${s.itens.length?s.itens.map(x=>x.m?`<div class="it" data-mv-id="${esc(x.m.id)}"><div class="grow"><div class="ell"><b>${esc(x.m.desc)}</b></div><div class="muted">${diaFmt(x.m.data)} · ${esc(nomeConta(x.m.conta))}${x.m.c.meio?' · metade':''}</div></div><b class="num ${x.v<0?'pos':''}">${x.v<0?'− ':''}${R(Math.abs(x.v))}</b></div>`
+   <h2>Itens</h2><div class="card list">${s.itens.length?s.itens.map(x=>x.m?`<div class="it" data-mv-id="${esc(x.m.id)}"><div class="grow"><div class="ell"><b>${esc(x.m.desc)}</b></div><div class="muted">${diaFmt(x.m.data)} · ${esc(nomeConta(x.m.conta))}${x.m.c.fixo!=null?' · parte fixa':x.m.c.meio?' · metade':''}</div></div><b class="num ${x.v<0?'pos':''}">${x.v<0?'− ':''}${R(Math.abs(x.v))}</b></div>`
      :`<div class="it" data-ac="${x.a.id}"><div class="grow"><b>${esc(x.a.obs||(x.v<0?'Pagamento registrado':'Valor lançado à mão'))}</b><div class="muted">${x.manual?nomeMes(x.a.data.slice(0,7))+' · cartão sem Open Finance':diaFmt(x.a.data)+' · à mão'}</div></div><b class="num ${x.v<0?'pos':''}">${x.v<0?'− ':''}${R(Math.abs(x.v))}</b></div>`).join(''):'<div class="empty">Nada ainda.</div>'}</div>
    <div class="hint">Gastos que você marcou para ${esc(p.nome)} somam. Pix que ${esc(p.nome)} te mandou e pagamentos registrados abatem.</div>`,()=>{
     $('#aPag').onclick=()=>formAcerto(pid);$('#aEdit').onclick=()=>formPessoa(p);
