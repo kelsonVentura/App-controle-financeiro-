@@ -218,7 +218,9 @@ function rendaMes(mes){const o=S.renda.porMes[mes];const sal=(o!==undefined&&o!=
 /* parte dos outros nas faturas do mês (o que você marcou como de outra pessoa) */
 function terceirosMes(m){let t=0;for(const c of S.cards){if(!(c.of&&contaOF(c.of))){for(const x of itensFatura(c.id,m)){const cp=x.cp;if(cp.pessoa&&cp.pessoa!=='eu')t+=cp.meio?x.v/2:x.v}continue}for(const x of itensFatura(c.id,m)){const mv=S.mov[x.cp.id.slice(3)];if(!mv||!mv.c||mv.tipo!=='S'||mv.c.tipoX!=='gasto'||mv.c.pessoa==='eu')continue;t+=mv.c.meio?x.v/2:x.v}}return Math.round(t*100)/100}
 function projecao(n){
-  const ini=S.saldo.mes||mesHoje();const rows=[];let acc=Number(S.saldo.valor||0);
+  /* começa na próxima fatura a pagar: meses que já passaram não entram na rolagem */
+  const prox=new Date().getDate()>10?addMes(mesHoje(),1):mesHoje();
+  const ini=(S.saldo.mes&&S.saldo.mes>prox)?S.saldo.mes:prox;const rows=[];let acc=Number(S.saldo.valor||0);
   const j=S.renda.juros!=null?Number(S.renda.juros):0.01;let caixa=acc,rol=0;
   for(let i=0;i<n;i++){const m=addMes(ini,i);const r=rendaMes(m);const cart=totalMesCartoes(m);const terc=terceirosMes(m);const sua=cart-terc;const fx=fixosMes(m).reduce((s,f)=>s+f.valor,0);
     const res=r.tot-sua-fx;const rolAnt=rol*(1+j);const precisa=sua+fx+rolAnt;const tem=r.tot+caixa;
