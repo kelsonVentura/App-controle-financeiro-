@@ -507,8 +507,8 @@ $('#fileIn').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const
 /* ====================== OPEN FINANCE / MOVIMENTOS ====================== */
 const OF_URL='https://raw.githubusercontent.com/kelsonVentura/app-controle-financeiro-/dados/dados.json';
 const PESSOAS_PADRAO=[{id:'eu',nome:'Eu',cor:'#14305a'},{id:'esposa',nome:'Esposa',cor:'#d63384'},{id:'irmao',nome:'Irmão',cor:'#e07a2f'},
- {id:'irma',nome:'Irmã',cor:'#0e9aa7'},{id:'mae',nome:'Mãe',cor:'#16a085'},{id:'tia',nome:'Tia',cor:'#7d5ba6'},{id:'trabalho',nome:'Trabalho (reembolso)',cor:'#5d6d7e'}];
-const TIPOS_E=[['salario','Salário'],['pagamento','Alguém me pagou'],['estorno','Estorno'],['transf','Transferência minha'],['rendimento','Rendimento'],['outra','Outra entrada']];
+ {id:'irma',nome:'Irmã',cor:'#0e9aa7'},{id:'mae',nome:'Mãe',cor:'#16a085'},{id:'tia',nome:'Tia',cor:'#7d5ba6'},{id:'trabalho',nome:'Aprosoja (reembolso)',cor:'#5d6d7e'}];
+const TIPOS_E=[['salario','Salário'],['reembolso','Reembolso do trabalho'],['pagamento','Alguém me pagou'],['estorno','Estorno'],['transf','Transferência minha'],['rendimento','Rendimento'],['outra','Outra entrada']];
 let MOVSEG='pend', MOVMES=null;
 
 function pessoa(id){return S.pessoas.find(p=>p.id===id)}
@@ -544,7 +544,7 @@ function catDePluggy(c){c=String(c||'').toLowerCase();
 /* sugestão para o que ainda não foi classificado */
 function sugestao(m){
   const par=parDe(m); if(par) return {tipoX:'transf',par:par.id};
-  if(pareceMinha(m)===true) return {tipoX:'transf',fora:true};
+  if(pareceMinha(m)===true) return {tipoX:'transf',fora:true,pergunta:true};
   const r=S.regras[chaveRegra(m)]; if(r) return {...r};
   const d=(m.desc+' '+m.bruto+' '+m.catPluggy).toLowerCase();
   if(m.tipo==='E'&&/rendimento|rendeu|remunera|yield|juros (recebidos|sobre saldo)|interest/.test(d)) return {tipoX:'rendimento'};
@@ -562,7 +562,7 @@ function ordenaData(l){return l.sort((a,b)=>b.data.localeCompare(a.data)||(a.tip
 function saldoPessoa(pid){let deve=0;const itens=[];
   for(const m of movs()){const c=m.c;if(!c||c.pessoa!==pid)continue;
     if(m.tipo==='S'&&c.tipoX==='gasto'){const v=c.meio?m.valor/2:m.valor;deve+=v;itens.push({m,v})}
-    else if(m.tipo==='E'&&(c.tipoX==='pagamento'||c.tipoX==='estorno')){deve-=m.valor;itens.push({m,v:-m.valor})}}
+    else if(m.tipo==='E'&&(c.tipoX==='pagamento'||c.tipoX==='estorno'||c.tipoX==='reembolso')){deve-=m.valor;itens.push({m,v:-m.valor})}}
   for(const a of S.acertos) if(a.pessoa===pid){deve+=a.valor;itens.push({a,v:a.valor})}
   itens.sort((x,y)=>((y.m||y.a).data||'').localeCompare((x.m||x.a).data||''));
   return {deve:Math.round(deve*100)/100,itens}}
@@ -603,11 +603,11 @@ function mesclar(d){let novos=0;const ids=new Set();if(Array.isArray(d.contas))S
 
 /* ---------- telas ---------- */
 function rotulo(m){const c=m.c;
-  if(!c){const s=sugestao(m);return s&&!s.fraca?`<span class="tag warn">sugestão: ${esc(rotuloC(m,s))}</span>`:'<span class="tag warn">a classificar</span>'}
+  if(!c){const s=sugestao(m);if(s&&s.pergunta)return '<span class="tag warn">veio de conta sua · o que é?</span>';return s&&!s.fraca?`<span class="tag warn">sugestão: ${esc(rotuloC(m,s))}</span>`:'<span class="tag warn">a classificar</span>'}
   return `<span class="tag">${esc(rotuloC(m,c))}</span>`}
 function rotuloC(m,c){
   if(c.tipoX==='transf')return m.tipo==='S'?'transferência minha / fatura':'transferência minha';
-  if(m.tipo==='E'){if(c.tipoX==='pagamento')return nomeP(c.pessoa)+' pagou';if(c.tipoX==='estorno')return 'estorno'+(c.pessoa&&c.pessoa!=='eu'?' · '+nomeP(c.pessoa):'');return (TIPOS_E.find(t=>t[0]===c.tipoX)||[,'entrada'])[1]}
+  if(m.tipo==='E'){if(c.tipoX==='pagamento')return nomeP(c.pessoa)+' pagou';if(c.tipoX==='reembolso')return 'reembolso do trabalho';if(c.tipoX==='estorno')return 'estorno'+(c.pessoa&&c.pessoa!=='eu'?' · '+nomeP(c.pessoa):'');return (TIPOS_E.find(t=>t[0]===c.tipoX)||[,'entrada'])[1]}
   return (c.pessoa==='eu'?'':nomeP(c.pessoa)+(c.meio?' (metade)':'')+' · ')+(c.cat||'sem categoria')}
 function corMov(m){const c=m.c||sugestao(m);if(!c)return 'var(--warn)';if(c.tipoX==='transf')return '#95a5a6';if(m.tipo==='E')return 'var(--pos)';
   if(c.pessoa&&c.pessoa!=='eu'){const p=pessoa(c.pessoa);return p?p.cor:'#95a5a6'}return catCor(c.cat)}
@@ -628,7 +628,7 @@ function vMov(v){
     <p class="muted">Para ligar, crie o Meu Pluggy, coloque os Secrets no GitHub e depois cadastre a senha dos dados em Ajustes.</p>
     <button class="btn primary block" id="goSet">Ir para Ajustes</button> <div style="height:8px"></div><button class="btn block" id="goHow">Como configurar</button></div>`;
     $('#goSet').onclick=()=>{TAB='mais';render()};$('#goHow').onclick=comoConfigurar;return}
-  const pend=pendentes();const comSug=pend.filter(m=>{const s=sugestao(m);return s&&!s.fraca});
+  const pend=pendentes();const comSug=pend.filter(m=>{const s=sugestao(m);return s&&!s.fraca&&!s.pergunta});
   let corpo='';
   if(MOVSEG==='pend'){
     corpo=(comSug.length>1?`<button class="btn block" id="okSug" style="margin-bottom:10px">✓ Confirmar as ${comSug.length} sugestões</button>`:'')+
@@ -658,12 +658,12 @@ function vMov(v){
   v.querySelectorAll('[data-ps]').forEach(el=>el.onclick=()=>verPessoa(el.dataset.ps));
   if($('#addP'))$('#addP').onclick=()=>formPessoa();
   if($('#okSug'))$('#okSug').onclick=()=>{if(!confirm(`Confirmar as ${comSug.length} sugestões? Você pode mudar qualquer uma depois.`))return;
-    for(const m of comSug){const s=sugestao(m);delete s.fraca;delete s.par;delete s.fora;m.c={...padrao(m),...s,em:Date.now()}}save();render();toast('Sugestões confirmadas')};
+    for(const m of comSug){const s=sugestao(m);delete s.fraca;delete s.par;delete s.fora;delete s.pergunta;m.c={...padrao(m),...s,em:Date.now()}}save();render();toast('Sugestões confirmadas')};
   bindMovClicks(v);
 }
 
 function formMov(m,fila){
-  const c0=m.c?{...m.c}:{...padrao(m),...(sugestao(m)||{})};delete c0.fraca;delete c0.par;delete c0.fora;const c=c0;const sg0=m.c?{}:(sugestao(m)||{});let lembrar=!(sg0.par||sg0.fora);
+  const c0=m.c?{...m.c}:{...padrao(m),...(sugestao(m)||{})};delete c0.fraca;delete c0.par;delete c0.fora;if(c0.pergunta){delete c0.pergunta;c0.tipoX=''};const c=c0;const sg0=m.c?{}:(sugestao(m)||{});let lembrar=!(sg0.par||sg0.fora);
   const proxima=()=>pendentes().find(x=>x.id!==m.id);
   const draw=()=>{const S_=m.tipo==='S';
     const chipsP=(lista,sel)=>`<div class="chips">${lista.map(p=>`<button data-p="${p.id}" class="${sel===p.id?'on':''}"><span class="dot" style="background:${p.cor}"></span>${esc(p.nome)}</button>`).join('')}</div>`;
@@ -674,7 +674,7 @@ function formMov(m,fila){
      <div class="muted">${S_?'Saiu':'Entrou'} em ${diaFmt(m.data)}/${m.data.slice(0,4)} · ${esc(nomeConta(m.conta))}${parc}</div>${pix}
      ${m.bruto&&m.bruto!==m.desc?`<div class="hint">No banco: ${esc(m.bruto)}</div>`:''}`;
     if(!m.c){const sg=sugestao(m)||{};if(sg.par){const o=S.mov[sg.par];h+=`<div class="msg pos" style="margin-top:10px">🔁 Parece dinheiro seu mudando de conta: ${o.tipo==='E'?'entrou':'saiu'} o mesmo valor em ${esc(nomeConta(o.conta))} no dia ${diaFmt(o.data)}. Por isso a sugestão é "transferência minha".</div>`}
-      else if(sg.fora)h+=`<div class="msg pos" style="margin-top:10px">🔁 ${m.tipo==='E'?'Veio':'Foi'} de uma conta no seu nome que não está conectada. Sugestão: transferência minha. ${m.tipo==='E'?'Se esse dinheiro era de outra pessoa (ex.: alguém te pagou no Itaú e você passou para cá), marque "Alguém me pagou".':''}</div>`}
+      else if(sg.fora)h+=`<div class="msg pos" style="margin-top:10px">🔁 ${m.tipo==='E'?'Veio de':'Foi para'} uma conta sua que não está conectada. ${m.tipo==='E'?'De onde era esse dinheiro? Salário, reembolso, alguém te pagando, ou só dinheiro seu mudando de conta?':'É só dinheiro seu mudando de conta?'}</div>`}
     if(S_){h+=`<label class="f">O que é?</label><div class="seg"><button data-t="gasto" class="${c.tipoX==='gasto'?'on':''}">Gasto</button><button data-t="transf" class="${c.tipoX==='transf'?'on':''}">Pag. de fatura / transf. minha</button></div>`;
       if(c.tipoX==='gasto'){h+=`<label class="f">De quem é?</label>${chipsP(S.pessoas,c.pessoa)}`;
         if(c.pessoa!=='eu')h+=`<div class="chips" style="margin-top:8px"><button id="meio" class="${c.meio?'on':''}">½ Dividir meio a meio com ${esc(nomeP(c.pessoa))}</button></div>
@@ -684,7 +684,8 @@ function formMov(m,fila){
     else{h+=`<label class="f">O que é?</label><div class="chips">${TIPOS_E.map(([k,n])=>`<button data-t="${k}" class="${c.tipoX===k?'on':''}">${n}</button>`).join('')}</div>`;
       if(c.tipoX==='pagamento')h+=`<label class="f">Quem pagou?</label>${chipsP(S.pessoas.filter(p=>p.id!=='eu'),c.pessoa)}<div class="hint">Abate do que essa pessoa te deve.</div>`;
       if(c.tipoX==='estorno')h+=`<label class="f">Estorno de compra de quem?</label>${chipsP(S.pessoas,c.pessoa||'eu')}`;
-      if(c.tipoX==='transf')h+=`<div class="hint">Dinheiro seu indo de uma conta para outra. Não conta como renda.</div>`}
+      if(c.tipoX==='transf')h+=`<div class="hint">Dinheiro seu indo de uma conta para outra. Não conta como renda.</div>`;
+      if(c.tipoX==='reembolso')h+=`<div class="hint">Abate do que o trabalho te deve. Marque os gastos do serviço como de "${esc(nomeP('trabalho'))}".</div>`}
     h+=`<label class="f">Observação</label><input id="mObs" value="${esc(c.obs||'')}" placeholder="opcional">
      <label class="row" style="margin-top:12px;gap:8px"><input type="checkbox" id="mLem" ${lembrar?'checked':''} style="width:22px;height:22px"><span class="muted">Usar isso como sugestão nas próximas parecidas</span></label>
      <div style="height:14px"></div>${proxima()?'<button class="btn primary block" id="mNext">Salvar e ir para a próxima</button><div style="height:8px"></div><button class="btn block" id="mOk">Salvar</button>':'<button class="btn primary block" id="mOk">Salvar</button>'}
@@ -700,6 +701,8 @@ function formMov(m,fila){
       const fin={tipoX:c.tipoX,em:Date.now()};if(c.obs)fin.obs=c.obs;
       if(m.tipo==='S'&&c.tipoX==='gasto'){fin.pessoa=c.pessoa||'eu';fin.cat=c.cat||'Outros';if(fin.pessoa!=='eu'&&c.meio)fin.meio=true}
       if(m.tipo==='E'&&(c.tipoX==='pagamento'||c.tipoX==='estorno'))fin.pessoa=c.pessoa||'eu';
+      if(m.tipo==='E'&&c.tipoX==='reembolso'){if(!pessoa('trabalho'))S.pessoas.push({id:'trabalho',nome:'Aprosoja (reembolso)',cor:'#5d6d7e'});fin.pessoa='trabalho'}
+      if(!fin.tipoX){toast('Escolha o que é');return false}
       m.c=fin;if(lembrar){const r={...fin};delete r.em;delete r.obs;S.regras[chaveRegra(m)]=r}save();return true};
     $('#mOk').onclick=()=>{if(salvar()){closeSheet();render()}};
     if($('#mNext'))$('#mNext').onclick=()=>{if(!salvar())return;render();const n=proxima();if(n)formMov(n);else closeSheet()};
@@ -765,7 +768,7 @@ function comoConfigurar(){openSheet(`<h3>Como ligar o Open Finance</h3>
   <div style="height:12px"></div><button class="btn primary block" onclick="closeSheet()">Entendi</button>`)}
 
 /* ====================== INÍCIO ====================== */
-load();applyTheme();render();
+load();{const t=pessoa('trabalho');if(t&&t.nome==='Trabalho (reembolso)')t.nome='Aprosoja (reembolso)'}applyTheme();render();
 if(S.of.chave&&Date.now()-(S.of.ultimo||0)>20*60e3)sincronizar(false);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&S.of.chave&&Date.now()-(S.of.ultimo||0)>20*60e3)sincronizar(false)});
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
