@@ -216,7 +216,7 @@ function fixosMes(mes){return S.fixos.filter(f=>difMes(mes,f.inicio)>=0&&(!f.fim
 function rendaMes(mes){const o=S.renda.porMes[mes];const sal=(o!==undefined&&o!==null&&o!=='')?Number(o):Number(S.renda.salario||0);
   const ext=S.entradas.filter(e=>e.mes===mes).reduce((s,e)=>s+e.valor,0);return{sal,ext,tot:sal+ext}}
 /* parte dos outros nas faturas do mês (o que você marcou como de outra pessoa) */
-function terceirosMes(m){let t=0;for(const c of S.cards){if(!(c.of&&contaOF(c.of)))continue;for(const x of itensFatura(c.id,m)){const mv=S.mov[x.cp.id.slice(3)];if(!mv||!mv.c||mv.tipo!=='S'||mv.c.tipoX!=='gasto'||mv.c.pessoa==='eu')continue;t+=mv.c.meio?x.v/2:x.v}}return Math.round(t*100)/100}
+function terceirosMes(m){let t=0;for(const c of S.cards){if(!(c.of&&contaOF(c.of))){for(const x of itensFatura(c.id,m)){const cp=x.cp;if(cp.pessoa&&cp.pessoa!=='eu')t+=cp.meio?x.v/2:x.v}continue}for(const x of itensFatura(c.id,m)){const mv=S.mov[x.cp.id.slice(3)];if(!mv||!mv.c||mv.tipo!=='S'||mv.c.tipoX!=='gasto'||mv.c.pessoa==='eu')continue;t+=mv.c.meio?x.v/2:x.v}}return Math.round(t*100)/100}
 function projecao(n){
   const ini=S.saldo.mes||mesHoje();const rows=[];let acc=Number(S.saldo.valor||0);
   const j=S.renda.juros!=null?Number(S.renda.juros):0.01;let caixa=acc,rol=0;
@@ -339,6 +339,8 @@ function formCompra(cp){
     <div class="hint">Pela data de fechamento (dia ${card.fecha}), a sugestão é ${nomeMes(sug)}. ${escolha==='manual'?'<b>Mantido: '+nomeMes(st.fatura1)+'</b>':''}${st.tipo==='parcelado'?' 1ª parcela em '+nomeMes(f1)+', última em '+nomeMes(addMes(f1,st.parcelas-1))+'.':''}</div>
     ${st.tipo==='recorrente'?`<label class="f">Termina em (opcional)</label><input type="month" id="fFim" value="${st.fim||''}">`:''}
     <label class="f">Categoria</label><div class="chips" id="catChips">${S.cats.map(c=>`<button data-k="${esc(c.nome)}" class="${c.nome===st.cat?'on':''}"><span class="dot" style="background:${c.cor}"></span>${esc(c.nome)}</button>`).join('')}</div>
+    <label class="f">De quem é?</label><div class="chips" id="pesChips">${S.pessoas.map(p=>`<button data-pe="${p.id}" class="${(st.pessoa||'eu')===p.id?'on':''}"><span class="dot" style="background:${p.cor}"></span>${esc(p.nome)}</button>`).join('')}</div>
+    ${st.pessoa&&st.pessoa!=='eu'?`<div class="chips" style="margin-top:8px"><button id="fMeio" class="${st.meio?'on':''}">½ Dividir meio a meio</button></div><div class="hint">${esc(nomeP(st.pessoa))} fica devendo ${st.meio?'metade de':''} cada parcela, mês a mês.</div>`:''}
     <label class="f">Observação</label><input id="fObs" value="${esc(st.obs||'')}" placeholder="opcional">
     <div style="height:14px"></div>
     <button class="btn primary block" id="fSave">${ed?'Salvar alterações':'Lançar compra'}</button>
@@ -356,6 +358,8 @@ function formCompra(cp){
     document.querySelectorAll('#cardChips button').forEach(b=>b.onclick=()=>{read();st.cartao=b.dataset.c;if(escolha==='manual')escolha='atual';draw()});
     document.querySelectorAll('#catChips button').forEach(b=>b.onclick=()=>{read();st.cat=b.dataset.k;document.querySelectorAll('#catChips button').forEach(x=>x.classList.toggle('on',x===b))});
     document.querySelectorAll('#fatOpt button').forEach(b=>b.onclick=()=>{read();escolha=b.dataset.e;draw()});
+    document.querySelectorAll('#pesChips button').forEach(b=>b.onclick=()=>{read();st.pessoa=b.dataset.pe==='eu'?'':b.dataset.pe;if(!st.pessoa)st.meio=false;draw()});
+    if($('#fMeio'))$('#fMeio').onclick=()=>{read();st.meio=!st.meio;draw()};
     $('#fData').onchange=()=>{read();if(escolha==='manual')escolha='atual';draw()};
     $('#fCancel').onclick=closeSheet;
     if($('#fDel'))$('#fDel').onclick=()=>{if(confirm('Excluir esta compra?')){S.compras=S.compras.filter(x=>x.id!==st.id);save();closeSheet();render();toast('Compra excluída')}};
@@ -513,6 +517,9 @@ function aplicarAtualizacao(u){const r={novas:0,alteradas:0,removidas:0,cartoes:
   (u.compras||[]).forEach(c=>{const i=S.compras.findIndex(x=>x.id===c.id);if(i>=0){S.compras[i]=c;r.alteradas++}else{S.compras.push(c);r.novas++}});
   Object.assign(S.pagas,u.pagas||{});S.atualizacoes=(S.atualizacoes||[]).concat([{nome:u.nome||'',em:Date.now()}]);return r}
 $('#fileIn').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const d=JSON.parse(await f.text());
+  if(d&&d.regrasPessoais){const rp=d.regrasPessoais;S.preRegras=rp.sugestoes||[];const n=aplicarRegrasManuais(rp.comprasManuais);
+    for(const pe of rp.pessoas||[])if(!pessoa(pe.id))S.pessoas.push(pe);for(const k of rp.categorias||[])if(!S.cats.some(x=>x.nome===k.nome))S.cats.splice(Math.max(0,S.cats.length-1),0,k);
+    save();render();alert(`Regras importadas: ${S.preRegras.length} sugestões automáticas e ${n} compras lançadas à mão marcadas.`);e.target.value='';return}
   if(d&&d.atualizacao){const r=aplicarAtualizacao(d.atualizacao);save();MES=null;TAB='inicio';render();
     alert(`Atualização aplicada: ${d.atualizacao.nome||''}\n\n${r.novas} lançamentos novos\n${r.alteradas} corrigidos\n${r.removidas} removidos\n${r.cartoes} cartões atualizados\n\nO que você já tinha cadastrado foi mantido.`);e.target.value='';return}
   if(!d||!Array.isArray(d.cards)||!Array.isArray(d.compras))throw 0;
@@ -559,14 +566,13 @@ function catDePluggy(c){c=String(c||'').toLowerCase();
    [/shopping|clothing|electronic|marketplace|department/,'Compras']];
   for(const [re,n] of M) if(re.test(c)&&S.cats.some(x=>x.nome===n)) return n; return ''}
 /* sugestão para o que ainda não foi classificado */
-/* regras combinadas com você (consórcios e dízimo) */
-function preRegra(m){if(m.tipo!=='S')return null;const t=[m.desc,m.bruto,m.para,m.estab].filter(Boolean).join(' ').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
-  if(/santos dos ultimos dias|igreja de jesus cristo/.test(t))return {tipoX:'gasto',pessoa:'eu',cat:'Dízimo e ofertas',nome:'Dízimo'};
-  if(/luiz/.test(t)&&/administr|consorc/.test(t)){const v=m.valor;
-    if(Math.abs(v-447.25)<=15)return {tipoX:'gasto',pessoa:'eu',cat:'Transporte',nome:'Consórcio do meu carro'};
-    if(Math.abs(v-333.18)<=15)return {tipoX:'gasto',pessoa:'irmao',cat:'Transporte',nome:'Consórcio do carro do irmão'};
-    if(v>=130&&v<=165)return {tipoX:'gasto',pessoa:'eu',cat:'Transporte',nome:'Consórcio da moto'};}
+/* regras pessoais: vêm de um arquivo importado (Ajustes > Importar), nunca ficam no código */
+function semAcento(x){return String(x||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')}
+function preRegra(m){if(m.tipo!=='S'||!(S.preRegras||[]).length)return null;const t=semAcento([m.desc,m.bruto,m.para,m.estab].filter(Boolean).join(' '));
+  for(const r of S.preRegras){if(!(r.tem||[]).every(w=>t.includes(semAcento(w))))continue;if(r.min!=null&&m.valor<r.min)continue;if(r.max!=null&&m.valor>r.max)continue;if(r.parcelas&&m.parcelas&&m.parcelas!==r.parcelas)continue;return {...r.c}}
   return null}
+function aplicarRegrasManuais(lista){let n=0;for(const r of lista||[])for(const cp of S.compras){if(cp.pessoa)continue;const d=semAcento(cp.desc),v=cp.valorParcela||cp.valor;
+  if(!(r.tem||[]).every(w=>d.includes(semAcento(w))))continue;if(r.min!=null&&v<r.min)continue;if(r.max!=null&&v>r.max)continue;Object.assign(cp,r.c);n++}return n}
 function sugestao(m){
   const pre=preRegra(m); if(pre&&pessoa(pre.pessoa)) return {...pre};
   const par=parDe(m); if(par) return {tipoX:'transf',par:par.id};
@@ -593,6 +599,9 @@ function saldoPessoa(pid){let deve=0;const itens=[];
     if(m.tipo==='S'&&c.tipoX==='gasto'){const v=c.meio?m.valor/2:m.valor;deve+=v;itens.push({m,v})}
     else if(m.tipo==='E'&&(c.tipoX==='pagamento'||c.tipoX==='estorno'||c.tipoX==='reembolso')){deve-=m.valor;itens.push({m,v:-m.valor})}}
   for(const a of S.acertos) if(a.pessoa===pid){deve+=a.valor;itens.push({a,v:a.valor})}
+  const hoje=mesHoje();for(const cp of S.compras){if(cp.pessoa!==pid)continue;const card=cardById(cp.cartao);if(card&&card.of&&contaOF(card.of))continue;
+    for(let i=0;i<72;i++){const mes=addMes(cp.fatura1,i);if(difMes(mes,hoje)>0)break;const pr=parcelaNoMes(cp,mes);if(!pr)continue;const v=cp.meio?pr.v/2:pr.v;deve+=v;
+      itens.push({a:{id:'cp-'+cp.id+'-'+mes,data:mes+'-01',obs:(cp.desc||'Compra')+' · '+pr.lbl+(cp.meio?' (metade)':'')+' · '+(card?card.nome:'')},v,manual:true})}}
   itens.sort((x,y)=>((y.m||y.a).data||'').localeCompare((x.m||x.a).data||''));
   return {deve:Math.round(deve*100)/100,itens}}
 function minhaParte(m){const c=m.c;if(!c||m.tipo!=='S'||c.tipoX!=='gasto')return 0;if(c.pessoa==='eu')return m.valor;return c.meio?m.valor/2:0}
@@ -787,11 +796,11 @@ function verPessoa(pid){const p=pessoa(pid);const s=saldoPessoa(pid);
   openSheet(`<h3>${esc(p.nome)}</h3><div class="card hero"><div class="lbl">${s.deve>=0?'Te deve':'Você deve'}</div><div class="big">${R(Math.abs(s.deve))}</div></div>
    <div class="grid2"><button class="btn primary" id="aPag">Registrar pagamento</button><button class="btn" id="aEdit">Editar pessoa</button></div>
    <h2>Itens</h2><div class="card list">${s.itens.length?s.itens.map(x=>x.m?`<div class="it" data-mv-id="${esc(x.m.id)}"><div class="grow"><div class="ell"><b>${esc(x.m.desc)}</b></div><div class="muted">${diaFmt(x.m.data)} · ${esc(nomeConta(x.m.conta))}${x.m.c.meio?' · metade':''}</div></div><b class="num ${x.v<0?'pos':''}">${x.v<0?'− ':''}${R(Math.abs(x.v))}</b></div>`
-     :`<div class="it" data-ac="${x.a.id}"><div class="grow"><b>${esc(x.a.obs||(x.v<0?'Pagamento registrado':'Valor lançado à mão'))}</b><div class="muted">${diaFmt(x.a.data)} · à mão</div></div><b class="num ${x.v<0?'pos':''}">${x.v<0?'− ':''}${R(Math.abs(x.v))}</b></div>`).join(''):'<div class="empty">Nada ainda.</div>'}</div>
+     :`<div class="it" data-ac="${x.a.id}"><div class="grow"><b>${esc(x.a.obs||(x.v<0?'Pagamento registrado':'Valor lançado à mão'))}</b><div class="muted">${x.manual?nomeMes(x.a.data.slice(0,7))+' · cartão sem Open Finance':diaFmt(x.a.data)+' · à mão'}</div></div><b class="num ${x.v<0?'pos':''}">${x.v<0?'− ':''}${R(Math.abs(x.v))}</b></div>`).join(''):'<div class="empty">Nada ainda.</div>'}</div>
    <div class="hint">Gastos que você marcou para ${esc(p.nome)} somam. Pix que ${esc(p.nome)} te mandou e pagamentos registrados abatem.</div>`,()=>{
     $('#aPag').onclick=()=>formAcerto(pid);$('#aEdit').onclick=()=>formPessoa(p);
     document.querySelectorAll('#sheetBody [data-mv-id]').forEach(el=>el.onclick=()=>formMov(S.mov[el.dataset.mvId]));
-    document.querySelectorAll('#sheetBody [data-ac]').forEach(el=>el.onclick=()=>{const a=S.acertos.find(x=>x.id===el.dataset.ac);if(a&&confirm('Apagar este lançamento feito à mão?')){S.acertos=S.acertos.filter(x=>x!==a);save();render();verPessoa(pid)}});
+    document.querySelectorAll('#sheetBody [data-ac]').forEach(el=>el.onclick=()=>{if(el.dataset.ac.startsWith('cp-')){const cp=S.compras.find(x=>'cp-'+x.id===el.dataset.ac.replace(/-\d{4}-\d{2}$/,''));if(cp)formCompra(cp);return}const a=S.acertos.find(x=>x.id===el.dataset.ac);if(a&&confirm('Apagar este lançamento feito à mão?')){S.acertos=S.acertos.filter(x=>x!==a);save();render();verPessoa(pid)}});
   })}
 function formAcerto(pid){const p=pessoa(pid);let tipo='pagou';
   openSheet(`<h3>${esc(p.nome)}</h3><div class="seg"><button data-at="pagou" class="on">Me pagou (dinheiro, outro banco)</button><button data-at="deve">Ficou me devendo</button></div>
@@ -822,7 +831,7 @@ function cardOpenFinance(){const g=S.of.geradoEm?new Date(S.of.geradoEm).toLocal
    <div style="height:8px"></div><div class="grid2"><button class="btn primary" id="ofSync">↻ Atualizar agora</button><button class="btn" id="ofHow">Como configurar</button></div></div>
    <h2>Pessoas</h2><div class="card"><div class="chips">${S.pessoas.map(p=>`<button data-pe="${p.id}"><span class="dot" style="background:${p.cor}"></span>${esc(p.nome)}</button>`).join('')}</div>
    <button class="btn block sm" id="addPe" style="margin-top:10px">+ Nova pessoa</button>
-   <div class="hint">${Object.keys(S.regras).length} sugestões aprendidas. <a href="#" id="zeraReg">Esquecer todas</a></div></div>`}
+   <div class="hint">${(S.preRegras||[]).length} regras importadas · ${Object.keys(S.regras).length} sugestões aprendidas. <a href="#" id="zeraReg">Esquecer todas</a></div></div>`}
 function bindOpenFinance(){
   $('#ofNome').onchange=e=>{S.of.meuNome=e.target.value.trim();save();toast('Nome salvo')};
   $('#ofSave').onclick=()=>{S.of.chave=$('#ofK').value.trim();S.of.erro='';save();toast('Senha salva');sincronizar(true)};
@@ -840,7 +849,8 @@ function comoConfigurar(){openSheet(`<h3>Como ligar o Open Finance</h3>
   <div style="height:12px"></div><button class="btn primary block" onclick="closeSheet()">Entendi</button>`)}
 
 /* ====================== INÍCIO ====================== */
-load();for(const k of [{nome:'Impostos',cor:'#a04000'},{nome:'Dízimo e ofertas',cor:'#1abc9c'}])if(!S.cats.some(x=>x.nome===k.nome))S.cats.splice(Math.max(0,S.cats.length-1),0,k);if((S.of.contas||[]).length){vincularCartoes();save()}{const t=pessoa('trabalho');if(t&&t.nome==='Trabalho (reembolso)')t.nome='Aprosoja (reembolso)'}applyTheme();render();
+load();
+for(const k of [{nome:'Impostos',cor:'#a04000'},{nome:'Dízimo e ofertas',cor:'#1abc9c'}])if(!S.cats.some(x=>x.nome===k.nome))S.cats.splice(Math.max(0,S.cats.length-1),0,k);if((S.of.contas||[]).length){vincularCartoes();save()}{const t=pessoa('trabalho');if(t&&t.nome==='Trabalho (reembolso)')t.nome='Aprosoja (reembolso)'}applyTheme();render();
 if(S.of.chave&&Date.now()-(S.of.ultimo||0)>20*60e3)sincronizar(false);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&S.of.chave&&Date.now()-(S.of.ultimo||0)>20*60e3)sincronizar(false)});
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
