@@ -402,7 +402,7 @@ function vOrcamento(v){
   v.innerHTML=`
   <div class="card"><div class="grid2">
     <div class="kpi"><div class="muted">Salário mensal (líquido)</div><div class="v">${R(S.renda.salario)}</div></div>
-    <div class="kpi"><div class="muted">Saldo em conta em ${nomeMes(S.saldo.mes)}</div><div class="v">${R(S.saldo.valor)}</div></div></div>
+    <div class="kpi"><div class="muted">Dinheiro guardado</div><div class="v">${S.saldo.valor?R(S.saldo.valor):'nenhum'}</div></div></div>
     <div style="height:10px"></div><button class="btn block sm" id="edRenda">Editar salário, saldo e juros</button></div>
   ${rolKpi}${resumo}
   <h2>Projeção de saldo (12 meses)</h2>
@@ -426,7 +426,7 @@ function vOrcamento(v){
 }
 function formRenda(){openSheet(`<h3>Salário e saldo</h3>
   <label class="f">Salário líquido mensal (o que cai na conta)</label><input class="money" id="rSal" inputmode="decimal" value="${S.renda.salario?String(S.renda.salario.toFixed(2)).replace('.',','):''}" placeholder="0,00">
-  <label class="f">Dinheiro em conta hoje (que não é do salário deste mês)</label><input class="money" id="rSaldo" inputmode="decimal" value="${S.saldo.valor?String(Number(S.saldo.valor).toFixed(2)).replace('.',','):''}" placeholder="0,00">
+  <label class="f">Dinheiro guardado em conta (deixe 0 se não tiver)</label><input class="money" id="rSaldo" inputmode="decimal" value="${S.saldo.valor?String(Number(S.saldo.valor).toFixed(2)).replace('.',','):''}" placeholder="0,00">
   <label class="f">Juros/IOF ao rolar (% ao mês)</label><input id="rJur" inputmode="decimal" value="${String(((S.renda.juros!=null?S.renda.juros:0.01)*100)).replace('.',',')}">
   <label class="f">A projeção começa em</label><input type="month" id="rMes" value="${S.saldo.mes||mesHoje()}">
   <div class="hint">O saldo entra uma vez, no primeiro mês da projeção, e se soma ao salário para pagar as faturas daquele mês.</div>
@@ -516,10 +516,15 @@ function exportarCSV(){const linhas=[['Data','Descrição','Cartão','Banco','Ti
   baixar('compras-'+hojeISO()+'.csv','﻿'+linhas.map(l=>l.map(x=>'"'+String(x??'').replace(/"/g,'""')+'"').join(';')).join('\n'),'text/csv')}
 /* Atualização: muda só o que vem no arquivo e mantém o que você cadastrou */
 function aplicarAtualizacao(u){const r={novas:0,alteradas:0,removidas:0,cartoes:0};
+  /* cartões pelo final (ex.: "#7155"); cria o cartão se ainda não existir */
+  for(const c of u.cardsPorFinal||[]){let ex=S.cards.find(x=>x.final===c.final);if(!ex){ex={id:uid(),...c,conf:true};S.cards.push(ex);r.cartoes++}else if(!ex.of){ex.fecha=c.fecha||ex.fecha;ex.vence=c.vence||ex.vence;ex.conf=true}}
+  for(const fim of u.limparFinais||[]){const ids=new Set(S.cards.filter(c=>c.final===fim&&!c.of).map(c=>c.id));const n0=S.compras.length;S.compras=S.compras.filter(x=>!ids.has(x.cartao));r.removidas+=n0-S.compras.length}
+  (u.compras||[]).forEach(c=>{if(typeof c.cartao==='string'&&c.cartao.startsWith('#')){const k=S.cards.find(x=>x.final===c.cartao.slice(1));if(k)c.cartao=k.id}});
+  if(u.orcamento){const o=u.orcamento;if(o.renda)S.renda=Object.assign({},S.renda,o.renda);if(o.entradas)S.entradas=o.entradas;if(o.fixos)S.fixos=o.fixos;if(o.saldo)S.saldo=o.saldo;r.orc=1}
   (u.cards||[]).forEach(c=>{const ex=S.cards.find(x=>x.id===c.id);if(ex){Object.assign(ex,c);r.cartoes++}else if(c.nome){S.cards.push(c);r.cartoes++}});
   for(const kb of u.limparBanco||[]){const ids=new Set(S.cards.filter(c=>chaveBanco(c.banco+' '+c.nome)===kb).map(c=>c.id));const n0=S.compras.length;S.compras=S.compras.filter(x=>!ids.has(x.cartao));r.removidas+=n0-S.compras.length;
     const alvo=S.cards.find(c=>ids.has(c.id));if(alvo)(u.compras||[]).forEach(c=>{if(c.cartao==='@'+kb)c.cartao=alvo.id})}
-  const rem=new Set(u.remover||[]);const antes=S.compras.length;S.compras=S.compras.filter(x=>!rem.has(x.id));r.removidas=antes-S.compras.length;
+  const rem=new Set(u.remover||[]);const antes=S.compras.length;S.compras=S.compras.filter(x=>!rem.has(x.id));r.removidas+=antes-S.compras.length;
   (u.compras||[]).forEach(c=>{const i=S.compras.findIndex(x=>x.id===c.id);if(i>=0){S.compras[i]=c;r.alteradas++}else{S.compras.push(c);r.novas++}});
   Object.assign(S.pagas,u.pagas||{});S.atualizacoes=(S.atualizacoes||[]).concat([{nome:u.nome||'',em:Date.now()}]);return r}
 $('#fileIn').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const d=JSON.parse(await f.text());
@@ -527,7 +532,7 @@ $('#fileIn').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const
     for(const pe of rp.pessoas||[])if(!pessoa(pe.id))S.pessoas.push(pe);for(const k of rp.categorias||[])if(!S.cats.some(x=>x.nome===k.nome))S.cats.splice(Math.max(0,S.cats.length-1),0,k);
     save();render();alert(`Regras importadas: ${S.preRegras.length} sugestões automáticas e ${n} compras lançadas à mão marcadas.`);e.target.value='';return}
   if(d&&d.atualizacao){const r=aplicarAtualizacao(d.atualizacao);save();MES=null;TAB='inicio';render();
-    alert(`Atualização aplicada: ${d.atualizacao.nome||''}\n\n${r.novas} lançamentos novos\n${r.alteradas} corrigidos\n${r.removidas} removidos\n${r.cartoes} cartões atualizados\n\nO que você já tinha cadastrado foi mantido.`);e.target.value='';return}
+    alert(`Atualização aplicada: ${d.atualizacao.nome||''}\n\n${r.novas} lançamentos novos\n${r.alteradas} corrigidos\n${r.removidas} removidos\n${r.cartoes} cartões atualizados${r.orc?'\nSalário, entradas, contas fixas e saldo atualizados':''}\n\nO que você já tinha cadastrado foi mantido.`);e.target.value='';return}
   if(!d||!Array.isArray(d.cards)||!Array.isArray(d.compras))throw 0;
   const modo=S.compras.length||S.cards.length?confirm('Substituir os dados atuais pelos do arquivo?\n\nOK = substituir · Cancelar = juntar (somar ao que já existe)'):true;
   if(modo){const ch=S.of&&S.of.chave;S=Object.assign(vazio(),d);S.of=Object.assign(vazio().of,S.of||{});if(ch&&!S.of.chave)S.of.chave=ch}else{const ids=new Set(S.compras.map(x=>x.id));const cids=new Set(S.cards.map(x=>x.id));
